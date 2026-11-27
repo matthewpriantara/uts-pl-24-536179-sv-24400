@@ -1,0 +1,250 @@
+openapi: 3.0.3
+info:
+  title: GudangPro Inventory - Item Reservation API
+  version: 1.0.0
+  description: Kontrak API untuk fitur reservasi stok barang gudang (Pertemuan 12).
+servers:
+  - url: http://localhost:8000/api
+    description: Local / Docker Compose Backend Server
+
+security:
+  - bearerAuth: []
+
+paths:
+  /reservations:
+    get:
+      summary: Ambil daftar reservasi stok barang
+      description: Mengembalikan daftar seluruh reservasi beserta ringkasan kuota aktif milik user yang sedang login.
+      responses:
+        '200':
+          description: Daftar reservasi berhasil diambil.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data, meta]
+                properties:
+                  message:
+                    type: string
+                    example: Daftar reservasi barang berhasil diambil.
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ItemReservation'
+                  meta:
+                    type: object
+                    required: [active_user_reservations, max_user_reservations]
+                    properties:
+                      active_user_reservations:
+                        type: integer
+                        example: 2
+                      max_user_reservations:
+                        type: integer
+                        example: 3
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+    post:
+      summary: Buat reservasi stok barang baru
+      description: Membuat reservasi berstatus active jika kuota user (maks 3 active) dan safety stock barang (minimal sisa 2 unit) terpenuhi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReservationRequest'
+      responses:
+        '201':
+          description: Reservasi stok barang berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message:
+                    type: string
+                    example: Reservasi stok barang berhasil dibuat.
+                  data:
+                    $ref: '#/components/schemas/ItemReservation'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /reservations/{id}/release:
+    patch:
+      summary: Lepas (release) reservasi stok barang
+      description: Mengubah status reservasi active milik user menjadi released sehingga kuota dan stok bebas kembali.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID reservasi barang
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Reservasi berhasil dilepas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message:
+                    type: string
+                    example: Reservasi stok barang berhasil dilepas.
+                  data:
+                    $ref: '#/components/schemas/ItemReservation'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+
+  schemas:
+    CreateReservationRequest:
+      type: object
+      required: [item_id, quantity]
+      properties:
+        item_id:
+          type: integer
+          example: 1
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        note:
+          type: string
+          nullable: true
+          maxLength: 500
+          example: Kebutuhan proyek rak gudang B
+
+    ItemReservation:
+      type: object
+      required:
+        - id
+        - reservation_code
+        - item_id
+        - user_id
+        - quantity
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          example: 1
+        reservation_code:
+          type: string
+          example: RSV-A1B2C3D4
+        item_id:
+          type: integer
+          example: 1
+        user_id:
+          type: integer
+          example: 1
+        quantity:
+          type: integer
+          example: 2
+        status:
+          type: string
+          enum: [active, released]
+          example: active
+        note:
+          type: string
+          nullable: true
+          example: Kebutuhan proyek rak gudang B
+        released_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        item:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            sku:
+              type: string
+            stock:
+              type: integer
+        user:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            email:
+              type: string
+
+  responses:
+    UnauthorizedError:
+      description: Autentikasi gagal atau token tidak disertakan.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: Unauthenticated.
+    ForbiddenError:
+      description: User tidak berhak melepas reservasi milik user lain.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: Anda tidak memiliki izin untuk melepas reservasi ini.
+    NotFoundError:
+      description: Barang atau reservasi tidak ditemukan.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: Data tidak ditemukan.
+    ValidationError:
+      description: Input tidak valid atau melanggar aturan bisnis reservasi.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, errors]
+            properties:
+              message:
+                type: string
+                example: Batas maksimal 3 reservasi aktif per user telah tercapai.
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
