@@ -196,6 +196,9 @@
                   >
                     {{ item.stock }} unit
                   </span>
+                  <div class="text-[10px] text-stone-500 mt-1 font-mono">
+                    Direservasi: {{ getReservedQty(item.id) }} | Bebas: {{ getAvailableForReservation(item) }}
+                  </div>
                 </td>
 
                 <!-- Price -->
@@ -211,6 +214,12 @@
                 <!-- Actions -->
                 <td class="py-3.5 px-4 text-center">
                   <div class="flex items-center justify-center gap-2">
+                    <button
+                      @click="openReserveModal(item)"
+                      class="px-2.5 py-1 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-300 rounded hover:bg-amber-100 transition-colors cursor-pointer"
+                    >
+                      Reservasi
+                    </button>
                     <button
                       @click="openEditModal(item)"
                       class="px-2.5 py-1 text-xs text-stone-700 border border-stone-300 rounded hover:bg-stone-100 hover:text-black transition-colors cursor-pointer"
@@ -231,6 +240,79 @@
           </table>
         </div>
       </div>
+
+      <!-- Reservations Section -->
+      <section class="mt-8 bg-white border border-stone-200 rounded-lg shadow-xs overflow-hidden">
+        <div class="px-4 py-3.5 border-b border-stone-200 bg-stone-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-stone-900">Daftar Reservasi Stok Barang</h2>
+            <p class="text-[11px] text-stone-500 mt-0.5">Maksimal 3 reservasi aktif per user dan menyisakan minimal 2 unit safety stock per barang.</p>
+          </div>
+          <div class="inline-flex items-center gap-2">
+            <span
+              class="px-2.5 py-1 rounded text-[11px] font-semibold font-mono border"
+              :class="reservationMeta.active_user_reservations >= reservationMeta.max_user_reservations ? 'bg-amber-50 text-amber-900 border-amber-300' : 'bg-stone-100 text-stone-800 border-stone-200'"
+            >
+              Kuota Aktif Anda: {{ reservationMeta.active_user_reservations }} / {{ reservationMeta.max_user_reservations }}
+            </span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-stone-200 text-left text-xs">
+            <thead class="bg-stone-50 text-stone-600 font-semibold uppercase tracking-wider">
+              <tr>
+                <th scope="col" class="py-3 px-4">Kode</th>
+                <th scope="col" class="py-3 px-4">Barang</th>
+                <th scope="col" class="py-3 px-4">Pemohon</th>
+                <th scope="col" class="py-3 px-4 text-center">Jumlah</th>
+                <th scope="col" class="py-3 px-4">Catatan</th>
+                <th scope="col" class="py-3 px-4 text-center">Status</th>
+                <th scope="col" class="py-3 px-4 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-stone-200 bg-white">
+              <tr v-if="loadingReservations">
+                <td colspan="7" class="py-8 text-center text-stone-500">Memuat daftar reservasi...</td>
+              </tr>
+              <tr v-else-if="reservations.length === 0">
+                <td colspan="7" class="py-8 text-center text-stone-500">Belum ada reservasi stok barang.</td>
+              </tr>
+              <tr v-else v-for="res in reservations" :key="res.id" class="hover:bg-stone-50/70 transition-colors">
+                <td class="py-3 px-4 font-mono font-medium text-stone-800">
+                  <span class="bg-stone-100 px-2 py-0.5 rounded text-[11px] border border-stone-200">{{ res.reservation_code }}</span>
+                </td>
+                <td class="py-3 px-4">
+                  <div class="font-semibold text-stone-900">{{ res.item?.name || '-' }}</div>
+                  <div class="text-[11px] font-mono text-stone-500">{{ res.item?.sku || '-' }}</div>
+                </td>
+                <td class="py-3 px-4 text-stone-700">{{ res.user?.name || '-' }}</td>
+                <td class="py-3 px-4 text-center font-mono font-semibold text-stone-900">{{ res.quantity }} unit</td>
+                <td class="py-3 px-4 text-stone-600 max-w-xs truncate">{{ res.note || '-' }}</td>
+                <td class="py-3 px-4 text-center">
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase"
+                    :class="res.status === 'active' ? 'bg-amber-100 text-amber-900' : 'bg-stone-100 text-stone-600'"
+                  >
+                    {{ res.status }}
+                  </span>
+                </td>
+                <td class="py-3 px-4 text-center">
+                  <button
+                    v-if="res.status === 'active' && (!currentUser || Number(res.user_id) === Number(currentUser.id))"
+                    @click="releaseReservation(res)"
+                    :disabled="releasingId === res.id"
+                    class="px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-300 rounded hover:bg-emerald-100 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {{ releasingId === res.id ? 'Melepas...' : 'Release' }}
+                  </button>
+                  <span v-else class="text-[11px] text-stone-400">-</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
     </main>
 
@@ -379,6 +461,77 @@
       </div>
     </div>
 
+    <!-- Modal Reservasi Stok Barang -->
+    <div v-if="reserveModal.show" class="fixed inset-0 z-50 overflow-y-auto bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-lg border border-stone-200 shadow-xl max-w-md w-full overflow-hidden">
+        <div class="px-6 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+          <div>
+            <h3 class="text-sm font-semibold uppercase tracking-wider text-stone-900">Reservasi Stok Barang</h3>
+            <p class="text-[11px] text-stone-500 mt-0.5">{{ reserveModal.item?.name }} ({{ reserveModal.item?.sku }})</p>
+          </div>
+          <button @click="reserveModal.show = false" class="text-stone-400 hover:text-stone-700 cursor-pointer">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <form @submit.prevent="submitReserveForm" class="p-6 space-y-4">
+          <div class="p-3 bg-stone-50 border border-stone-200 rounded text-[11px] text-stone-700 space-y-1 font-mono">
+            <div>Stok Fisik: <strong>{{ reserveModal.item?.stock ?? 0 }} unit</strong> | Safety Stock: <strong>2 unit</strong></div>
+            <div>Sedang Direservasi: <strong>{{ reserveModal.item ? getReservedQty(reserveModal.item.id) : 0 }} unit</strong> | Bisa Direservasi: <strong>{{ reserveModal.item ? getAvailableForReservation(reserveModal.item) : 0 }} unit</strong></div>
+            <div>Kuota Aktif Anda: <strong>{{ reservationMeta.active_user_reservations }} / {{ reservationMeta.max_user_reservations }}</strong></div>
+          </div>
+
+          <div v-if="reserveErrorMessage" class="p-3 bg-red-50 border border-red-200 rounded text-red-800 text-xs">
+            {{ reserveErrorMessage }}
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-stone-700 mb-1">
+              Jumlah Reservasi <span class="text-red-500">*</span>
+            </label>
+            <input
+              v-model.number="reserveForm.quantity"
+              type="number"
+              min="1"
+              required
+              class="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded text-xs font-mono text-stone-900 focus:outline-none focus:ring-1 focus:ring-stone-900"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-stone-700 mb-1">
+              Catatan Keperluan
+            </label>
+            <textarea
+              v-model="reserveForm.note"
+              rows="2"
+              placeholder="Contoh: Untuk proyek pengiriman cabang"
+              class="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded text-xs text-stone-900 focus:outline-none focus:ring-1 focus:ring-stone-900"
+            ></textarea>
+          </div>
+
+          <div class="pt-4 border-t border-stone-200 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              @click="reserveModal.show = false"
+              class="px-3 py-1.5 text-xs text-stone-700 border border-stone-300 rounded hover:bg-stone-100 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              :disabled="reserveSubmitting"
+              class="px-4 py-1.5 text-xs font-semibold text-white bg-stone-900 hover:bg-black rounded transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {{ reserveSubmitting ? 'Memproses...' : 'Buat Reservasi' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -392,6 +545,14 @@ const router = useRouter()
 const items = ref([])
 const loading = ref(false)
 const currentUser = ref(null)
+
+const reservations = ref([])
+const reservationMeta = ref({
+  active_user_reservations: 0,
+  max_user_reservations: 3,
+})
+const loadingReservations = ref(false)
+const releasingId = ref(null)
 
 const searchQuery = ref('')
 const selectedCategory = ref('Semua')
@@ -431,6 +592,38 @@ const fetchItems = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const fetchReservations = async () => {
+  loadingReservations.value = true
+  try {
+    const response = await apiClient.get('/reservations')
+    reservations.value = response.data.data || []
+    if (response.data.meta) {
+      reservationMeta.value = response.data.meta
+    }
+  } catch (error) {
+    showToast('Gagal mengambil data reservasi.', 'error')
+  } finally {
+    loadingReservations.value = false
+  }
+}
+
+const activeReservedByItem = computed(() => {
+  const totals = {}
+  for (const res of reservations.value) {
+    if (res.status === 'active') {
+      totals[res.item_id] = (totals[res.item_id] || 0) + (Number(res.quantity) || 0)
+    }
+  }
+  return totals
+})
+
+const getReservedQty = (itemId) => activeReservedByItem.value[itemId] || 0
+
+const getAvailableForReservation = (item) => {
+  const maxReservable = Math.max(0, (Number(item.stock) || 0) - 2)
+  return Math.max(0, maxReservable - getReservedQty(item.id))
 }
 
 // Calculated Metrics
@@ -519,6 +712,7 @@ const submitModalForm = async () => {
     }
     modal.value.show = false
     await fetchItems()
+    await fetchReservations()
   } catch (error) {
     if (error.response && error.response.status === 422 && error.response.data.errors) {
       modalErrors.value = error.response.data.errors
@@ -536,9 +730,68 @@ const confirmDelete = async (item) => {
       await apiClient.delete(`/items/${item.id}`)
       showToast('Barang berhasil dihapus dari sistem.')
       await fetchItems()
+      await fetchReservations()
     } catch (error) {
       showToast('Gagal menghapus barang.', 'error')
     }
+  }
+}
+
+// Reservation Modal & Actions
+const reserveModal = ref({
+  show: false,
+  item: null,
+})
+const reserveForm = ref({
+  quantity: 1,
+  note: '',
+})
+const reserveErrorMessage = ref('')
+const reserveSubmitting = ref(false)
+
+const openReserveModal = (item) => {
+  reserveModal.value = { show: true, item }
+  reserveForm.value = { quantity: 1, note: '' }
+  reserveErrorMessage.value = ''
+}
+
+const submitReserveForm = async () => {
+  if (!reserveModal.value.item) return
+  reserveSubmitting.value = true
+  reserveErrorMessage.value = ''
+
+  try {
+    await apiClient.post('/reservations', {
+      item_id: reserveModal.value.item.id,
+      quantity: reserveForm.value.quantity,
+      note: reserveForm.value.note || null,
+    })
+    reserveModal.value.show = false
+    showToast('Reservasi stok barang berhasil dibuat.')
+    await fetchReservations()
+  } catch (error) {
+    const errors = error.response?.data?.errors
+    if (errors) {
+      const firstKey = Object.keys(errors)[0]
+      reserveErrorMessage.value = errors[firstKey]?.[0] || error.response?.data?.message
+    } else {
+      reserveErrorMessage.value = error.response?.data?.message || 'Gagal membuat reservasi.'
+    }
+  } finally {
+    reserveSubmitting.value = false
+  }
+}
+
+const releaseReservation = async (res) => {
+  releasingId.value = res.id
+  try {
+    await apiClient.patch(`/reservations/${res.id}/release`)
+    showToast(`Reservasi ${res.reservation_code} berhasil dilepas.`)
+    await fetchReservations()
+  } catch (error) {
+    showToast(error.response?.data?.message || 'Gagal melepas reservasi.', 'error')
+  } finally {
+    releasingId.value = null
   }
 }
 
@@ -564,5 +817,6 @@ onMounted(() => {
     }
   }
   fetchItems()
+  fetchReservations()
 })
 </script>
