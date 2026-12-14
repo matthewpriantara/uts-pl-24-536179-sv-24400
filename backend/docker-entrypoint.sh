@@ -8,7 +8,7 @@ try {
     \$port = getenv('DB_PORT') ?: 3306;
     \$db   = getenv('DB_DATABASE') ?: 'kepl_inventaris';
     \$user = getenv('DB_USERNAME') ?: 'kepl_user';
-    \$pass = getenv('DB_PASSWORD') ?: 'kepl_secret_password';
+    \$pass = getenv('DB_PASSWORD') ?: '';
     new PDO(\"mysql:host={\$host};port={\$port};dbname={\$db}\", \$user, \$pass);
     exit(0);
 } catch (Exception \$e) {

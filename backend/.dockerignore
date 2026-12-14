@@ -1,11 +1,39 @@
+# Version control
 .git
 .gitignore
+.gitattributes
+
+# Environment & secrets
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
+storage/*.key
+
+# Dependencies
 vendor/
 node_modules/
+
+# Testing & QA files
 tests/
-storage/logs/*.log
+phpunit.xml
 .phpunit.result.cache
+.phpunit.cache/
+coverage/
+
+# Logs, caches & local artifacts
+storage/logs/*.log
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*.php
+database/*.sqlite
+database/*.sqlite-journal
+
+# Docs, IDE & OS files
+*.md
+.DS_Store
+.idea/
+.vscode/
+.editorconfig
 docker-compose*.yml
+Dockerfile

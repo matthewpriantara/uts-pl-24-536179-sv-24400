@@ -1,7 +1,7 @@
 # ==========================================
-# Tahap 1: Builder (Node.js Alpine)
+# Tahap 1: Builder (Node.js Alpine versi terkunci)
 # ==========================================
-FROM node:20-alpine AS builder
+FROM node:20.19.0-alpine3.21 AS builder
 
 WORKDIR /app
 
@@ -12,7 +12,7 @@ RUN npm ci
 # Salin kode sumber frontend
 COPY . .
 
-# Argument build untuk URL API (dapat dioverride via docker build arg)
+# Argument build untuk URL API (bukan rahasia, dapat dioverride via docker build arg)
 ARG VITE_API_BASE_URL=http://localhost:8000/api
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
@@ -20,17 +20,28 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build
 
 # ==========================================
-# Tahap 2: Runner (Nginx Alpine)
+# Tahap 2: Runner (Nginx Alpine versi terkunci, non-root)
 # Bebas node_modules, hanya menyajikan berkas dist/
 # ==========================================
-FROM nginx:1.27-alpine AS runner
+FROM nginx:1.27.4-alpine AS runner
 
-# Salin hasil kompilasi statis dari builder
-COPY --from=builder /app/dist /usr/share/nginx/html
+# Patch paket OS Alpine terbaru untuk menutup CVE CRITICAL/HIGH pada base image
+RUN apk update && apk upgrade --no-cache
 
-# Salin konfigurasi Nginx SPA
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Salin hasil kompilasi statis dari builder dengan ownership non-root
+COPY --from=builder --chown=nginx:nginx /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+# Salin konfigurasi Nginx SPA (listen port non-privileged 8080)
+COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
+
+# Sesuaikan nginx.conf utama agar berjalan mulus sebagai user non-root (nginx)
+RUN sed -i '/^user /d' /etc/nginx/nginx.conf \
+    && sed -i 's|/var/run/nginx.pid|/tmp/nginx.pid|g' /etc/nginx/nginx.conf \
+    && chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx/conf.d
+
+# Jalankan container sebagai user non-root (least privilege)
+USER nginx
+
+EXPOSE 8080
 
 CMD ["nginx", "-g", "daemon off;"]
