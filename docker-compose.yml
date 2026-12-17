@@ -1,6 +1,7 @@
 services:
   # ==========================================
   # Service 1: Database (MySQL 8.0)
+  # Port 3306 dihapus: hanya diakses internal oleh backend via kepl_network
   # ==========================================
   db:
     image: mysql:8.0.36
@@ -9,16 +10,14 @@ services:
     environment:
       MYSQL_DATABASE: ${DB_DATABASE:-kepl_inventaris}
       MYSQL_USER: ${DB_USERNAME:-kepl_user}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-kepl_secret_password}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_secret_password}
-    ports:
-      - "3306:3306"
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Isi DB_PASSWORD di file .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Isi DB_ROOT_PASSWORD di file .env}
     volumes:
       - db_data:/var/lib/mysql
     networks:
       - kepl_network
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-root_secret_password}"]
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h localhost -u root"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -30,8 +29,7 @@ services:
         max-file: "3"
 
   # ==========================================
-  # Service 2: Backend (FrankenPHP + Laravel)
-  # Bonus +10 Nilai CPMK
+  # Service 2: Backend (FrankenPHP + Laravel, non-root www-data)
   # ==========================================
   backend:
     build:
@@ -45,20 +43,20 @@ services:
     environment:
       APP_NAME: ${APP_NAME:-GudangPro}
       APP_ENV: ${APP_ENV:-production}
-      APP_KEY: ${APP_KEY:-base64:BscpOmccr6w7ubvIRgxlBre5Cr3V/lDUmXp1leX2DnM=}
+      APP_KEY: ${APP_KEY:?Isi APP_KEY di file .env}
       APP_DEBUG: ${APP_DEBUG:-false}
       APP_URL: ${APP_URL:-http://localhost:8000}
       LOG_CHANNEL: stdout
-      LOG_LEVEL: debug
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       DB_CONNECTION: mysql
       DB_HOST: db
       DB_PORT: 3306
       DB_DATABASE: ${DB_DATABASE:-kepl_inventaris}
       DB_USERNAME: ${DB_USERNAME:-kepl_user}
-      DB_PASSWORD: ${DB_PASSWORD:-kepl_secret_password}
+      DB_PASSWORD: ${DB_PASSWORD:?Isi DB_PASSWORD di file .env}
       SERVER_NAME: ":8000"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000" # dipertahankan di loopback untuk browser SPA & Postman
     networks:
       - kepl_network
     healthcheck:
@@ -74,7 +72,7 @@ services:
         max-file: "3"
 
   # ==========================================
-  # Service 3: Frontend (Vue.js 3 + Nginx Alpine)
+  # Service 3: Frontend (Vue.js 3 + Nginx Alpine, non-root nginx:8080)
   # ==========================================
   frontend:
     build:
@@ -87,7 +85,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:8080" # titik masuk UI web di loopback (container non-root port 8080)
     networks:
       - kepl_network
     logging:
@@ -101,6 +99,7 @@ services:
   # ==========================================
 
   # Service 4: Prometheus (pengumpul & penyimpan metrik)
+  # Port 9090 dihapus: hanya diakses internal oleh Grafana via http://prometheus:9090
   prometheus:
     image: prom/prometheus:v2.53.0
     container_name: uts_kepl_prometheus
@@ -108,9 +107,7 @@ services:
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
-      - prom_data:/prometheus # supaya riwayat metrik tidak hilang saat container diganti
-    ports:
-      - "127.0.0.1:9090:9090" # hanya bisa dibuka dari laptop sendiri, tidak terbuka ke jaringan
+      - prom_data:/prometheus
     networks:
       - kepl_network
 
@@ -123,7 +120,6 @@ services:
       - prometheus
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      # Wajib diisi di .env; compose menolak jalan kalau kosong (tidak pernah admin/admin)
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASS:?Isi GRAFANA_PASS di file .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
@@ -131,7 +127,7 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3000:3000" # dashboard operator, hanya dapat diakses dari localhost
     networks:
       - kepl_network
 

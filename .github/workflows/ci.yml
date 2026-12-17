@@ -129,9 +129,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.image-names.outputs.backend }}:${{ github.sha }}
-          build-args: |
-            APP_KEY=${{ secrets.APP_KEY }}
-            DB_PASSWORD=${{ secrets.DB_PASSWORD }}
 
       - name: Build & Push Frontend Docker Image
         uses: docker/build-push-action@v5
