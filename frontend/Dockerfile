@@ -23,7 +23,7 @@ RUN npm run build
 # Tahap 2: Runner (Nginx Alpine versi terkunci, non-root)
 # Bebas node_modules, hanya menyajikan berkas dist/
 # ==========================================
-FROM nginx:1.27.4-alpine AS runner
+FROM nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runner
 
 # Patch paket OS Alpine terbaru untuk menutup CVE CRITICAL/HIGH pada base image
 RUN apk update && apk upgrade --no-cache
@@ -36,7 +36,7 @@ COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
 
 # Sesuaikan nginx.conf utama agar berjalan mulus sebagai user non-root (nginx)
 RUN sed -i '/^user /d' /etc/nginx/nginx.conf \
-    && sed -i 's|/var/run/nginx.pid|/tmp/nginx.pid|g' /etc/nginx/nginx.conf \
+    && sed -i 's|^pid .*;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
     && chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx/conf.d
 
 # Jalankan container sebagai user non-root (least privilege)
